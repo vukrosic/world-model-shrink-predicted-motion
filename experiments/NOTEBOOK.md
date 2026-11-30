@@ -1,6 +1,6 @@
 # Results: how far should a learned world model plan?
 
-Bed: `hz.py` (push task from `world-model-planning-failures/world.py`, state input, residual SwiGLU MLP dynamics, CEM-MPC that executes one block and replans). Cost = disk-to-goal distance only (`--shape 0`), so a short horizon cannot see that the agent must first reach the disk. Success = disk within 0.06 of goal at any block. 64 episodes per offset (50, 75) = 128 per cell. Analysis: `analyze.py`. All rows in `results.jsonl`.
+Bed: `hz.py` (push task from `world.py`, state input, residual SwiGLU MLP dynamics, CEM-MPC that executes one block and replans). Cost = disk-to-goal distance only (`--shape 0`), so a short horizon cannot see that the agent must first reach the disk. Success = disk within 0.06 of goal at any block. 64 episodes per offset (50, 75) = 128 per cell. Analysis: `analyze.py`. All rows in `results.jsonl`.
 
 ## Round 1 (2026-11-30): simulator curves and kill test
 

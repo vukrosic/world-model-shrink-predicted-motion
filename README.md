@@ -1,6 +1,6 @@
-# Shrink the object motion your world model predicts, and planning succeeds more often (small models, 2D pushing)
+# Paper starter: shrink the object motion your world model predicts, and planning succeeds more often (small models, 2D pushing)
 
-We are using this code to write a paper for ICML 2027. The paper is [PAPER.pdf](PAPER.pdf).
+A starter for an ICML or other conference paper: a finished small-scale paper ([PAPER.pdf](PAPER.pdf)) with the code, logged runs, lab notebook and LaTeX source to rerun it and build on it. Every run takes seconds on a laptop CPU. Open next steps: the dead zone with the MPPI planner, and the same test on an image world model.
 
 ## Abstract
 
