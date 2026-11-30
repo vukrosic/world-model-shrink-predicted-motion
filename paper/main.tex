@@ -1,0 +1,473 @@
+% Shrinking Predicted Object Motion Raises Planning Success with Small Learned Models on 2D Pushing Tasks
+% Build: sh build.sh   (latexmk + pdflatex, writes ../PAPER.pdf)
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage[table]{xcolor}
+\usepackage{graphicx}
+\usepackage{afterpage}
+\usepackage{fnpos}
+\makeFNabove
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{capt-of}
+\usepackage{enumitem}
+\usepackage{hyperref}
+\newcommand{\theHalgorithm}{\arabic{algorithm}}
+\usepackage[preprint]{icml2026}
+\usepackage{amsmath,amssymb}
+\graphicspath{{figs/}}
+\renewcommand{\tabularxcolumn}[1]{>{\raggedright\arraybackslash}p{#1}}
+\renewcommand{\topfraction}{0.9}\renewcommand{\bottomfraction}{0.6}\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.75}\renewcommand{\dbltopfraction}{0.9}\renewcommand{\dblfloatpagefraction}{0.75}
+\setcounter{topnumber}{3}\setcounter{dbltopnumber}{2}\setcounter{totalnumber}{5}
+\setlist[itemize]{leftmargin=1.2em,itemsep=2pt,topsep=3pt,parsep=0pt}
+\setlist[enumerate]{leftmargin=1.5em,itemsep=2pt,topsep=3pt,parsep=0pt}
+
+\newcommand{\rowline}{\arrayrulecolor{black!25}\specialrule{0.3pt}{2.5pt}{2.5pt}\arrayrulecolor{black}}
+\newsavebox{\teaserbox}
+\newcommand{\kept}{\mathrm{kept}}
+
+\icmltitlerunning{Shrinking Predicted Object Motion Raises Planning Success on 2D Pushing Tasks}
+
+\renewcommand{\today}{November 30, 2026}
+\begin{document}
+\twocolumn[
+  \icmltitle{Shrinking Predicted Object Motion Raises Planning Success\\with Small Learned Models on 2D Pushing Tasks}
+  \begin{icmlauthorlist}
+    \icmlauthor{Vuk Rosi\'c}{ars}
+  \end{icmlauthorlist}
+  \icmlaffiliation{ars}{Independent researcher}
+  \icmlcorrespondingauthor{Vuk Rosi\'c}{vukrosic1@gmail.com, Discord: jensen404}
+  \vskip 0.3in
+]
+\printAffiliationsAndNotice{}
+
+\sbox{\teaserbox}{\begin{minipage}{\textwidth}\centering\vspace{4pt}
+  \includegraphics[width=\textwidth]{fig1_main}
+  \captionof{figure}{Main result. Each dot is one learned dynamics model planning with model-predictive control (MPC, plan length 8 blocks); success is the share of 128 episodes in which the disk ends within 0.06 of its goal. (a) Success of the model as trained ($x$) against the same model with its predicted disk motion multiplied by 0.1 after training ($y$). Dots above the dashed line gain from shrinking: 29 of 37 models with the cross-entropy method (CEM), 22 of 37 with MPPI, 7 of 13 on the wind task. (b) Kept share, the real progress of one executed plan per start divided by the progress the model promised, against MPC success of the model as trained. $r$ is the Pearson correlation.}
+  \label{fig:main}
+\end{minipage}}
+\begin{figure}[b]
+\makebox[\columnwidth][l]{\usebox{\teaserbox}}
+\end{figure}
+\afterpage{\begin{figure}[b]\rule{0pt}{\dimexpr\ht\teaserbox+\dp\teaserbox\relax}\end{figure}}
+
+\begin{abstract}
+A planner with a learned world model picks the plan whose imagined outcome looks best. On 2D pushing tasks, we find that small learned models mostly fail at this by over-promising: they imagine a pushed object moving before it is touched, and the planner picks pushes that work only in imagination. Over 37 learned dynamics models on one pushing task, multiplying each model's predicted object motion by 0.1 after training raises model-predictive control success from 0.42 to 0.57 and hurts no model by more than 0.02; the true simulator is unchanged. Shrinking repairs a blurred contact edge, not a wrong push direction. Shrinking fails when the object must stop at the goal (simulator 0.98 to 0.34). Cutting each predicted move by a fixed small amount instead removes the phantom moves and keeps real pushes: the simulator stays at 0.95, and this cut beats every scale on stop-at-goal, sliding and two-object tasks. The share of promised progress that one executed plan delivers ranks the models (Spearman 0.88 to 0.96). All models are small and state-based.
+\end{abstract}
+
+\section{Introduction}
+
+Model-predictive control (MPC) with a learned world model works like this. The model imagines the outcome of many candidate action sequences. The planner keeps the sequence with the best imagined outcome, executes its first action, and plans again. The model does not need to be right everywhere. It needs to rank candidate plans correctly.
+
+A planner searches for the plan with the best imagined outcome, so it is drawn to plans on which the model is wrong in its own favour. This is known as model exploitation \citep{bhamidipaty2026exploitable,yu2026evaluate}. We measure what that looks like in a simple case, a dot pushing a disk, and find that it has a simple form. The models over-promise how far the disk moves. With the promise shrunk, the same models plan much better.
+
+\textbf{The fix.} After training, we multiply the disk part of every predicted state change by a scale $d$:
+\begin{equation}
+\hat s_{t+1}^{\text{disk}} \;=\; s_t^{\text{disk}} + d\,\bigl(f_\theta(s_t,a_t)^{\text{disk}} - s_t^{\text{disk}}\bigr).
+\label{eq:shrink}
+\end{equation}
+Here $s_t$ is the state, $a_t$ the action and $f_\theta$ the trained model. The agent's own motion is unchanged. $d=1$ is the model as trained; we use $d=0.1$. No retraining and no new data are needed.
+
+\textbf{A fixed-amount cut.} Scaling also shrinks real pushes, so a planner can push an object past its goal. A \emph{dead zone} instead removes every predicted object move shorter than a small amount $\tau$ and shortens longer moves by $\tau$ (Equation~\ref{eq:dz}). It removes the phantom moves that over-promising comes from and keeps real pushes.
+
+\textbf{The check.} To see which models over-promise, we plan once from each of 128 start states, execute each plan in the real system, and compare. The \emph{kept share} is the real progress divided by the promised progress (Section~\ref{sec:setup}). A model with a kept share of 0.3 delivers 30\% of the disk progress it promised.
+
+The paper is for anyone who plans with a small learned dynamics model and sees the planner fail where the simulator succeeds. It makes four claims.
+
+\begin{enumerate}
+\item \textbf{Kept share predicts MPC success.} Over 37 models, the kept share of one plan per start ranks full MPC success at Spearman 0.96 with CEM, 0.95 with MPPI, and 0.88 over 13 models on a second task (Figure~\ref{fig:main}b, Section~\ref{sec:check}). This replicates the plan-cost gap result of \citet{you2026control} on a wide family of models.
+\item \textbf{Shrinking predicted disk motion raises success, and the simulator does not care.} At $d=0.1$, CEM success rises from 0.42 to 0.57 over 37 models; the simulator stays within 0.05 for every $d$ from 0.1 to 2 (Figure~\ref{fig:main}a, Figure~\ref{fig:scale}, Section~\ref{sec:shrink}).
+\item \textbf{Why: over-promising picks pushes that work only in imagination.} A noisy model at $d=0.1$ moves the disk twice as far per block as at $d=1$ with the same push strength (Figure~\ref{fig:mech}, Section~\ref{sec:why}). Planted errors show which model errors shrinking repairs: a blurred contact edge, which weak learned models have, but not a wrong push direction (Figure~\ref{fig:two}a, Section~\ref{sec:errors}).
+\item \textbf{When a factor fails, cut by an amount.} With MPPI, $\times 0.1$ costs the three best models up to 0.11, and kept share flags them (Figure~\ref{fig:mppi}, Section~\ref{sec:when}). When the object must stop at the goal, $\times 0.1$ overshoots. A dead zone with $\tau=0.01$ keeps the simulator at 0.95 and beats every scale on stop-at-goal, sliding and two-object tasks (Figure~\ref{fig:stop}, Section~\ref{sec:stop}).
+\end{enumerate}
+
+\makeFNbelow
+\section{Setup}
+\label{sec:setup}
+
+\textbf{Task.} The state has four numbers: the agent's position and the disk's position on a unit table. An action is a 2D velocity in $[-1,1]^2$; the agent moves $0.04$ per unit action per simulator step. One \emph{block} is 5 simulator steps with the same action. The agent (radius 0.05) pushes the disk (radius 0.07) by contact. An episode succeeds when the disk is within 0.06 of its goal. Goals are where a noisy scripted pusher moved the disk in 50 or 75 steps; 64 episodes per distance give 128 episodes. The time budget is 22 or 32 blocks. The planner's cost is only the final disk-to-goal distance, so a short plan cannot see that the agent must first walk to the far side of the disk. With the true simulator as its model, CEM succeeds in 0.55 of episodes at plan length 1 and 0.95 at length 8.
+
+\textbf{Second task (wind).} The same, except the disk also drifts around the table centre by 0.004 per step.
+
+\textbf{Models.} Each model predicts the next block's normalized state as the current state plus a residual MLP output: one input layer, two SwiGLU blocks of width 64 with RMSNorm, one output layer, 50K parameters. Training data are 400 trajectories of 24 blocks, half from a noisy scripted pusher and half from smooth random actions. Training uses Adam with warm-up and a linear decay. We vary the training steps (150 to 1,000), the number of blocks predicted in a row during training (1, 2, 4 or 8) and a noise level added to the training start state (0 or 0.1). This gives 37 models on push and 13 on wind, from models that never plan successfully to models near the simulator (Appendix~\ref{app:models}).
+
+\textbf{Planners.} CEM samples 64 plans per iteration for 3 iterations and refits a Gaussian to the 6 best. MPPI \citep{williams2017mppi} samples the same 64 plans but averages all of them with softmax weights; the temperature is 0.3 times the spread of the plan costs in that episode. Both execute one block and replan. The plan length is 8 blocks unless stated.
+
+\begin{table}[t]
+\caption{Terms used in the paper. All distances are on the unit table.}
+\label{tab:terms}
+\centering
+\small
+\begin{tabularx}{\columnwidth}{@{}l X@{}}
+\toprule
+\textbf{Term} & \textbf{What it is} \\
+\midrule
+Block & 5 simulator steps with one action. A plan of length 8 covers 40 steps. \\
+\rowline
+Promised progress & How much closer to the goal the model says one plan brings the disk, averaged over 128 starts. \\
+\rowline
+Real progress & How much closer the same plan, executed in the simulator, really brings the disk. \\
+\rowline
+Kept share & Real progress divided by promised progress. 1 means the model keeps its promises; 0.3 means 30\% of the promised progress happens. \\
+\rowline
+Scale $d$ & The factor on the predicted disk motion after training (Equation~\ref{eq:shrink}). Below 1 the model promises less. \\
+\rowline
+MPC success & Share of the 128 episodes in which full MPC (plan, execute one block, replan) brings the disk within 0.06 of its goal. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Kept share.} From each start state $s_0^{(i)}$, the planner makes one plan with the model as trained. Let $D_0^{(i)}$ be the start distance between disk and goal, $\hat D^{(i)}$ the distance the model predicts at the end of the plan, and $D^{(i)}$ the distance after executing the plan in the simulator. Then
+\begin{equation}
+\kept \;=\; \frac{\sum_i \bigl(D_0^{(i)} - D^{(i)}\bigr)}{\sum_i \bigl(D_0^{(i)} - \hat D^{(i)}\bigr)} .
+\label{eq:kept}
+\end{equation}
+It costs one plan and one real execution of 8 blocks per start, against up to 32 replanning rounds per episode for full MPC.
+
+\section{Kept share predicts MPC success}
+\label{sec:check}
+
+Figure~\ref{fig:main}b plots kept share against MPC success. Over the 37 push models the Pearson correlation is 0.97 with CEM and 0.96 with MPPI; the Spearman correlations are 0.96 and 0.95. On the wind task, over 13 models, they are 0.86 and 0.88.
+
+Kept share ranges from 0.04 to 0.79 on push. Every model over-promises: none delivers all the progress it predicts. With CEM, the models that keep under 0.2 of their promises succeed in at most 0.11 of episodes, and the 9 models that keep over 0.6 succeed in 0.63 to 0.91.
+
+This is close to the result of \citet{you2026control}, who prove that the gap between predicted and true plan cost at the committed plan bounds the planner's loss and show it tracks control success across training seeds. We add that the gap has a sign: all 37 models over-promise. The fix in the next section uses that sign.
+
+\section{Shrinking predicted disk motion raises success}
+\label{sec:shrink}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig2_scale}
+\caption{MPC success (CEM, plan length 8) against the scale on predicted disk motion, for six models and the true simulator. Scales above 1 make the models promise more and lower success by 0.22 on average. Scales below 1 raise success for weak models and leave strong ones flat. The simulator, given the same scale inside its imagination only, stays between 0.95 and 1.00.}
+\label{fig:scale}
+\end{figure}
+
+If over-promising causes failures, then promising less should help, and promising more should hurt. Figure~\ref{fig:scale} varies the scale $d$ for six models. At $d=2$, success falls for every model, by 0.22 on average. At $d=0.1$, the weak models gain and the strong ones stay level: the noisy model rises from 0.33 to 0.76.
+
+A control rules out the reading that a smaller scale simply helps any planner. We apply the same scale to the true simulator, inside the planner's imagination only, per block. Its success at plan length 8 is 0.97 at $d=0.1$, 1.00 at 0.5, 0.95 at 1 and 0.96 at 2. Shrinking changes nothing for a model that keeps its promises. It helps learned models because they over-promise.
+
+\begin{table}[t]
+\caption{MPC success at plan length 8, model as trained ($d=1$) and with predicted disk motion $\times 0.1$. Gain: models whose success rose by more than 0.05. Loss: models whose success fell by more than 0.02.}
+\label{tab:fix}
+\centering
+\small\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Setting} & \textbf{Models} & $\boldsymbol{d=1}$ & $\boldsymbol{d=0.1}$ & \textbf{Gain} & \textbf{Loss} \\
+\midrule
+Push, CEM & 37 & .42 & .57 & 29 & 0 \\
+\rowline
+Push, MPPI & 37 & .49 & .60 & 22 & 5 \\
+\rowline
+Wind, CEM & 13 & .66 & .73 & 7 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:fix} gives the result for every model. With CEM on push, mean success rises from 0.42 to 0.57; the largest gain is 0.43 (from 0.33 to 0.76) and the largest loss is 0.02. At plan length 4 the mean rises from 0.41 to 0.52. On wind, where shrinking also shrinks the predicted drift, success rises from 0.66 to 0.73 and no model loses. With MPPI, success rises from 0.49 to 0.60.
+
+Below about 0.25 the exact scale matters little ($d=0.01$ is within 0.04 of $d=0.1$ on the two models tested). The cost explains why. Let $\mathbf{g}$ be the vector from the disk to its goal, $D_0=\lVert\mathbf{g}\rVert$, $\mathbf{u}=\mathbf{g}/D_0$, and $\Delta$ the disk motion the model predicts for a plan. The shrunk cost is
+\begin{equation}
+\lVert \mathbf{g} - d\,\Delta \rVert \;\approx\; D_0 - d\,(\Delta\cdot\mathbf{u}) \quad\text{for small } d .
+\label{eq:linear}
+\end{equation}
+For small $d$ every plan is ranked by $\Delta\cdot\mathbf{u}$, its predicted push toward the goal, whatever the value of $d$. CEM uses only this ranking, and our MPPI divides costs by their spread, so all small scales give the same planner. At $d=1$ the cost instead rewards plans whose predicted disk lands exactly on the goal.
+
+\textbf{Longer plans become useful.} After shrinking, plan length 8 beats length 4 for 26 of 37 models, against 17 before: over-promising grows with plan length, and shrinking removes much of the reason to plan short.
+
+\section{Why over-promising hurts}
+\label{sec:why}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig3_mech}
+\caption{Disk progress per executed block under full MPC (CEM, length 8), against the scale on predicted disk motion. Solid: real progress. Dashed: the progress the model imagined for the same first block. As the scale grows, imagined progress grows and real progress falls.}
+\label{fig:mech}
+\end{figure}
+
+We logged every executed block of full MPC for three models at four scales: the size of the action (push strength), the real progress of the disk toward the goal, and the progress the model imagined for that block.
+
+Push strength changes little: from 0.61 to 0.75 across all models and scales. What changes is where the push goes. For the noisy model at $d=1$, each block promises 0.017 of progress and delivers 0.007. At $d=0.1$ it promises 0.002 and delivers 0.014, twice as much real progress with nearly the same push strength (Figure~\ref{fig:mech}). At $d=2$ it promises 0.026 and delivers 0.005.
+
+The reading is this. At $d=1$ the planner looks for the plan whose imagined disk lands on the goal. An over-promising model believes a weak or glancing push already moves the disk that far, so such pushes win, and in reality they move the disk less than half as far. At small $d$ the planner ranks plans by predicted push toward the goal (Equation~\ref{eq:linear}). An over-promising model still exaggerates every push, but the plan it predicts to push hardest toward the goal is mostly also the one that does. Plans that win in imagination then also move the disk in reality.
+
+The simulator shows the other side. At $d=0.1$ its real progress per block drops from 0.029 to 0.023, yet its success is unchanged (0.95 to 0.97). Shrinking costs a perfect model a little speed, which a 22-block budget absorbs.
+
+\section{When to shrink}
+\label{sec:when}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig4_mppi}
+\caption{MPPI on 37 push models: kept share of the model as trained against the change in MPC success from shrinking predicted disk motion to $\times 0.1$. Red: the three models that lose more than 0.05. They have the three highest kept shares.}
+\label{fig:mppi}
+\end{figure}
+
+With CEM, shrinking hurts no model by more than 0.02, on push or wind. Always shrinking gets within 0.004 of the best of the two choices per model (0.567 against 0.568 on push, 0.734 against 0.734 on wind). A CEM user can shrink without checking.
+
+With MPPI, shrinking hurts the best models. The three models that lose more than 0.05 are the three with the highest kept share (0.67 to 0.71); the 1,000-step model drops from 0.95 to 0.84. MPPI averages all plans with weights, so when every plan's imagined progress is small and close, it averages toward a weak plan. CEM keeps only the best six and is less affected.
+
+Kept share flags these models (Figure~\ref{fig:mppi}). The rule ``shrink if kept share is below $t$'', with $t$ chosen on 36 models and applied to the held-out one, gets mean success 0.605. Never shrinking gets 0.490, always shrinking 0.599, and the best choice per model 0.607. Fitted on all models, the threshold is 0.64. Among the 24 models that plan at all (success above 0.3), kept share predicts the gain from shrinking at Spearman $-0.82$.
+
+\section{Which errors shrinking repairs, and two objects}
+\label{sec:errors}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig5_two}
+\caption{(a) The true simulator plans on push with one planted error in its imagination (CEM, length 8, 128 episodes). Size: imagined disk motion $\times 3$. Reach: imagined contact starts when the dot is 0.06 or 0.08 farther from the disk than real contact. Turn: imagined disk motion rotated by 30 or 60 degrees. Shrinking repairs the reach error and hurts the turn error. (b) Two disks, 12 learned models, 64 episodes: success as trained against success with both predicted disk motions $\times 0.5$ (blue) or $\times 0.1$ (orange). $\times 0.5$ helps; $\times 0.1$ overshoots.}
+\label{fig:two}
+\end{figure*}
+
+\textbf{Planted errors.} To see which model errors shrinking can repair, we give the true simulator one known error, inside the planner's imagination only. A \emph{size} error multiplies the imagined disk motion by 3. A \emph{reach} error starts imagined contact when the dot is still 0.06 or 0.08 away from where real contact begins: the contact edge is blurred, and the imagined disk moves before it is touched. A \emph{turn} error rotates the imagined disk motion by 30 or 60 degrees.
+
+Shrinking repairs blurred contact (Figure~\ref{fig:two}a). With reach $+0.06$, success rises from 0.57 at $d=1$ to 0.98 at $d=0.1$; with $+0.08$, from 0.02 to 0.88. At $d=1$ the planner wants the imagined disk to land on the goal, and with a blurred edge a dot that only passes near the disk already moves it in imagination, so plans that never touch the disk win. At small $d$ plans are ranked by predicted push toward the goal (Equation~\ref{eq:linear}), and the plan that drives the dot deepest into the disk predicts the largest push; that plan also pushes in reality. A size error costs little and shrinking removes it (0.92 to 0.97).
+
+Shrinking hurts a direction error. With a 30-degree turn, success falls from 0.98 to 0.52: the plan predicted to push hardest toward the goal really pushes 30 degrees off, while at $d=1$ the planner can still aim the turned disk at the goal. At 60 degrees both fail.
+
+\textbf{Learned models have the blurred edge.} We bin 12,288 held-out blocks by the gap between the dot and the disk edge at the start of the block. When the gap is 0.25 to 0.35, the real disk does not move during the block, yet the 150-step model predicts a disk move above 0.005 in 75\% of these blocks, the 300-step model in 41\%, the noisy 500-step model in 55\% and the 1,000-step model in 14\%. The direction is mostly right: on blocks with contact, the cosine between predicted and real disk motion is 0.88 to 0.99. Weak learned models make the error that shrinking repairs, not the one it worsens.
+
+\textbf{Two objects.} The second test has one dot and two disks, which push each other apart. Each disk has its own goal 0.1 to 0.2 away, and an episode succeeds when the two disk-to-goal distances sum to less than 0.10. The scale applies to both predicted disk motions. We train 12 models as before (300 to 1,500 steps) and use 64 episodes.
+
+Kept share still ranks the models: Spearman 0.95, Pearson 0.90. The scale 0.1 is too small here. The simulator falls from 1.00 to 0.69 at $d=0.1$, and mean model success falls from 0.41 to 0.39. Both disks must be in place at once, and the linear ranking of Equation~\ref{eq:linear} keeps pushing a disk that is already near its goal past it. At $d=0.5$ the simulator keeps 0.95, and mean model success rises from 0.41 to 0.45 with no model losing more than 0.02; the seven models that plan at all (success above 0.3) rise from 0.65 to 0.73 (Figure~\ref{fig:two}b). With a planted reach error of 0.06, the simulator gets 0.41 at $d=1$ and 0.91 at $d=0.5$. The gains are smaller than on one disk, and the two-disk models get the direction of disk motion less right (cosine 0.56 to 0.89), which fits the planted turn result.
+
+On one disk, $d=0.5$ also helps: the six models of Figure~\ref{fig:scale} rise from 0.65 to 0.71, against 0.75 at $d=0.1$ (Appendix~\ref{app:scale}). So with scaling alone, $d=0.5$ is the safe choice when several objects must be in place at once. The next section gives a fix that needs no choice of scale.
+
+\section{Stopping at the goal: cut by an amount, not a factor}
+\label{sec:stop}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig6_stop}
+\caption{Scaling against a dead zone (CEM, plan length 8). \emph{Push, stop at goal}: success only if the disk is within 0.06 of its goal at the end of the episode. \emph{Sliding disk}: contact gives the disk a velocity that decays by 0.8 per step; success is judged at the rest point. \emph{Two disks}: as in Section~\ref{sec:errors}. \emph{Push, original rule}: success if the disk passes within 0.06 after any block. Dead zone .01: predicted disk moves shorter than 0.01 per block become zero, longer ones are shortened by 0.01 (Equation~\ref{eq:dz}). (a) The true simulator: $\times 0.1$ overshoots, the dead zone does not. (b) Learned models: the dead zone is best wherever the disk must stop or two disks must be placed; $\times 0.5$ was not run on the 37 models.}
+\label{fig:stop}
+\end{figure*}
+
+Our success test so far counts an episode as solved when the disk passes within 0.06 of the goal after any block. We now ask for more. The episode keeps planning until its budget ends, and it succeeds only if the disk is within 0.06 at the end. We also add a \emph{sliding} task: contact gives the disk a velocity that decays by a factor of 0.8 per step, so a hard push carries the disk past the goal. Its cost uses the point where the disk will come to rest.
+
+\textbf{Scaling overshoots.} With the stop rule, the push simulator falls from 0.98 at $d=1$ to 0.34 at $d=0.1$ (Figure~\ref{fig:stop}a). The disk still reaches the goal in 99\% of episodes, but the planner then pushes it past. At small $d$, plans are ranked by predicted push toward the goal (Equation~\ref{eq:linear}), and a disk that sits at its goal can still be pushed toward it and beyond. Six learned models fall from 0.62 to 0.31 mean success. $d=0.5$ is safe but gains little (0.63).
+
+\textbf{A dead zone.} Scaling shrinks every predicted move, but the error it repairs sits in small moves: the phantom motion that a blurred contact edge predicts before the disk is touched (Section~\ref{sec:errors}). A soft threshold removes small moves and keeps large ones:
+\begin{equation}
+\Delta \hat b \;\leftarrow\; \frac{\max\bigl(\lVert \Delta \hat b\rVert - \tau,\;0\bigr)}{\lVert \Delta \hat b\rVert}\,\Delta \hat b .
+\label{eq:dz}
+\end{equation}
+Here $\Delta\hat b$ is the predicted disk move in one block (5 steps), in table units, and $\tau=0.01$, a sixth of the success radius. A move shorter than $\tau$ becomes zero; a longer move is shortened by $\tau$. On the sliding task the predicted velocity change gets the same factor, and with two disks each disk gets its own. We did not tune $\tau$ per task: the simulator gets 0.96, 0.95 and 0.96 at $\tau=0.005$, 0.01 and 0.02 with the stop rule, and $\tau=0.02$ is within 0.03 of $\tau=0.01$ on the clean learned models.
+
+\textbf{The dead zone does not overshoot.} The simulator keeps 0.95 on push with the stop rule, on the sliding task and on two disks (Figure~\ref{fig:stop}a), because real pushes keep nearly their full size. With a planted reach error of 0.06, it lifts the push simulator from 0.57 to 0.86 (0.93 at $\tau=0.04$).
+
+\textbf{It beats every scale where the disk must stop or two disks must be placed} (Figure~\ref{fig:stop}b; every model in Appendix~\ref{app:dz}). Push with the stop rule, six models: 0.62 as trained, 0.63 at the best scale, 0.79 with the dead zone; the three strongest models reach 0.99 to 1.00. Sliding, five models: 0.66, 0.73 and 0.84; the dead zone is best on all five. Two disks, 12 models: 0.41, 0.45 and 0.56; all 12 gain, the best from 0.75 to 0.94. On the original rule over 37 models it matches $\times 0.1$ (0.564 against 0.567) and costs no model more than 0.01. On the 21 models trained without input noise it is ahead (0.79 against 0.73).
+
+\textbf{Where scaling still wins.} On the 16 models trained with input noise, $\times 0.1$ beats the dead zone on the original rule (0.35 against 0.27). These models also misjudge real pushes: the noisy 500-step model has a contact cosine of 0.88 against 0.98 for clean models and under-predicts contact moves by a fifth, and a fixed cut does not touch either error. The dead zone's lead over scaling rises with kept share (Spearman 0.60). The weakest model (150 steps) gains from neither.
+
+\section{Limits}
+\label{sec:limits}
+
+\textbf{Small, state-based models on 2D pushing.} All models have 50K parameters and see positions, not images. Image world models with latent planning \citep{zhou2024dinowm,hansen2022tdmpc} are not tested. The models range from failing to near the simulator, but none is trained at large scale.
+
+\textbf{One task family.} Push, wind, sliding and the two-disk task share the same table and disks. A task with a smaller disk and distractor numbers in the state was dropped because every learned model failed on it (success at most 0.05) with or without shrinking.
+
+\textbf{Why such a small scale works, and what it costs.} At $d=0.1$ the model promises a tenth of its predicted motion, far below the measured kept share of 0.04 to 0.79. Setting $d$ to each model's kept share gave the same mean success over six models (0.75 for both), so the gain comes from ranking plans by push toward the goal (Equation~\ref{eq:linear}), not from a calibrated promise. The linear ranking does not penalize overshooting, so $d=0.1$ fails on two disks and when the disk must stop at the goal. The dead zone repairs both but not direction errors, so on noise-trained models scaling remains better on the original rule.
+
+\textbf{The dead zone is tested with CEM only.} Whether it also avoids the MPPI losses of Section~\ref{sec:when}, and how it behaves on the wind task, is untested. Its stop-at-goal, sliding and two-disk tests use 6, 5 and 12 learned models.
+
+\textbf{One episode set.} All numbers use the same 128 episodes (64 on two disks). The MPPI threshold is chosen leave-one-out over models, not over episodes.
+
+\section{Related work}
+
+\textbf{Prediction error is not control quality.} \citet{lambert2020mismatch} show that one-step likelihood does not always track control performance. \citet{you2026control} prove that the predicted-versus-true cost gap at the committed plan bounds suboptimality and show that it tracks control success; our kept share is a form of that gap, and our Section~\ref{sec:check} replicates their finding over 37 models. \citet{smolyanskiy2026observability} find that 108 offline summaries fail to predict MPC collapse, so a small real budget, as in our check, may be needed. \citet{yu2026evaluate} list model exploitability among the metrics a world model should report.
+
+\textbf{Diagnosing planner failures.} \citet{jia2026search} execute a planner's candidate plans to tell search failures from scoring failures in visual world models. \citet{liu2026events} find that a world model's return error sits mostly in a few event transitions (on Atari Boxing, an imagined return of 6.67 against a true 2.31). \citet{agrawal2025gap} measure the gap between planned and real loss for gradient-based planning and close it with new training data. These works locate the gap; we fix it after training with one scale.
+
+\textbf{Exploitation and pessimism.} \citet{bhamidipaty2026exploitable} prove that imperfect world models are exploitable on large plan sets. The usual remedy is pessimism from model uncertainty: ensembles \citep{chua2018pets}, reward penalties \citep{yu2020mopo}, or short model rollouts \citep{janner2019mbpo}. Our fix needs no uncertainty estimate and no retraining: it shrinks the object motion the model predicts. The dead zone is the soft-thresholding operator used for denoising \citep{donoho1995soft}, applied here to predicted object moves before planning.
+
+\section{Conclusion}
+
+On our 2D pushing tasks, small learned dynamics models over-promise how far a pushed object moves, and a planner that trusts them picks pushes that work only in imagination. Multiplying the predicted object motion by 0.1 after training raised CEM-MPC success from 0.42 to 0.57 over 37 models, hurt none by more than 0.02, and did nothing to the true simulator. It works because weak models blur the contact edge, imagining motion before the object is touched. Scaling also shrinks real pushes and overshoots when the object must stop at the goal. Cutting each predicted move by a fixed 0.01 removes the phantom moves and keeps real pushes: it keeps the simulator at 0.95 and beats every scale on stop-at-goal, sliding and two-object tasks. One plan per start, executed for real, measures the over-promising and ranks the models. The next test is image world models.
+
+\bibliographystyle{icml2026}
+\begin{thebibliography}{15}\small
+\bibitem[Agrawal et~al.(2025)]{agrawal2025gap} Agrawal, R., Kalra, N., Parthasarathy, A., LeCun, Y., Bounou, O., Izmailov, P., and Goldblum, M. Closing the train-test gap in world models for gradient-based planning. \emph{arXiv:2512.09929}, 2025.
+\bibitem[Bhamidipaty et~al.(2026)]{bhamidipaty2026exploitable} Bhamidipaty, L.~M., Whitammer, E.~S., Abel, D., Kochenderfer, M.~J., and Ramamoorthy, S. Imperfect world models are exploitable. \emph{arXiv:2605.15960}, 2026.
+\bibitem[Chua et~al.(2018)]{chua2018pets} Chua, K., Calandra, R., McAllister, R., and Levine, S. Deep reinforcement learning in a handful of trials using probabilistic dynamics models. In \emph{NeurIPS}, 2018.
+\bibitem[Donoho(1995)]{donoho1995soft} Donoho, D.~L. De-noising by soft-thresholding. \emph{IEEE Transactions on Information Theory}, 41(3):613--627, 1995.
+\bibitem[Hansen et~al.(2022)]{hansen2022tdmpc} Hansen, N., Wang, X., and Su, H. Temporal difference learning for model predictive control. In \emph{ICML}, 2022.
+\bibitem[Janner et~al.(2019)]{janner2019mbpo} Janner, M., Fu, J., Zhang, M., and Levine, S. When to trust your model: Model-based policy optimization. In \emph{NeurIPS}, 2019.
+\bibitem[Jia et~al.(2026)]{jia2026search} Jia, H., Liu, Y., Luo, S., Wu, C., Ni, Z., Yang, Y., Zhang, F., Zhang, C., Zheng, H., Xu, K., Ran, C., Zhu, J., and Chong, B. Search or scoring? Diagnosing why visual world-model planners fail. \emph{arXiv:2611.25347}, 2026.
+\bibitem[Lambert et~al.(2020)]{lambert2020mismatch} Lambert, N., Amos, B., Yadan, O., and Calandra, R. Objective mismatch in model-based reinforcement learning. In \emph{L4DC}, 2020. arXiv:2002.04523.
+\bibitem[Liu \& Tang(2026)]{liu2026events} Liu, H. and Tang, X. Events, not pixels: Where world models get the return wrong. \emph{arXiv:2610.29435}, 2026.
+\bibitem[Smolyanskiy \& Shock(2026)]{smolyanskiy2026observability} Smolyanskiy, N. and Shock, J. Reward observability and the limits of offline checkpoint selection in RSSM world models. \emph{arXiv:2607.01736}, 2026.
+\bibitem[Williams et~al.(2017)]{williams2017mppi} Williams, G., Wagener, N., Goldfain, B., Drews, P., Rehg, J.~M., Boots, B., and Theodorou, E.~A. Information theoretic MPC for model-based reinforcement learning. In \emph{ICRA}, 2017.
+\bibitem[You et~al.(2026)]{you2026control} You, H., Zhang, Y., Ran, M., Yang, Z., Zhang, Z., Xue, W., Song, J., Tian, X., and Guo, Y. A control theory of predictability in latent world models. \emph{arXiv:2607.10362}, 2026.
+\bibitem[Yu et~al.(2020)]{yu2020mopo} Yu, T., Thomas, G., Yu, L., Ermon, S., Zou, J., Levine, S., Finn, C., and Ma, T. MOPO: Model-based offline policy optimization. In \emph{NeurIPS}, 2020.
+\bibitem[Yu et~al.(2026)]{yu2026evaluate} Yu, Y., Zhang, S., Sheng, Y., Ren, H., and Lin, H. How should world models be evaluated for embodied decision-making? A decision-making-centric position. \emph{arXiv:2606.15032}, 2026.
+\bibitem[Zhou et~al.(2024)]{zhou2024dinowm} Zhou, G., Pan, H., LeCun, Y., and Pinto, L. DINO-WM: World models on pre-trained visual features enable zero-shot planning. \emph{arXiv:2411.04983}, 2024.
+\end{thebibliography}
+
+\clearpage
+\appendix
+\onecolumn
+\raggedbottom
+
+\section{Every model}
+\label{app:models}
+
+Push task, plan length 8. Kept share is measured once per model with the model as trained, separately for each planner. Rows are sorted by CEM kept share.
+
+\begin{center}
+\small
+\begin{tabular}{@{}rrrr|rrr|rrr@{}}
+\toprule
+ & & & & \multicolumn{3}{c|}{\textbf{CEM}} & \multicolumn{3}{c}{\textbf{MPPI}} \\
+\textbf{Steps} & \textbf{LR} & \textbf{Blocks in a row} & \textbf{Noise} & \textbf{Kept} & $\boldsymbol{d=1}$ & $\boldsymbol{d=0.1}$ & \textbf{Kept} & $\boldsymbol{d=1}$ & $\boldsymbol{d=0.1}$ \\
+\midrule
+600 & 0.003 & 1 & 0 & 0.79 & 0.91 & 0.97 & 0.69 & 0.95 & 0.89 \\
+500 & 0.003 & 2 & 0 & 0.79 & 0.82 & 0.91 & 0.67 & 0.95 & 0.87 \\
+1000 & 0.001 & 1 & 0 & 0.74 & 0.87 & 0.85 & 0.71 & 0.95 & 0.84 \\
+500 & 0.003 & 1 & 0 & 0.73 & 0.91 & 0.97 & 0.64 & 0.95 & 0.94 \\
+500 & 0.003 & 4 & 0 & 0.72 & 0.75 & 0.95 & 0.58 & 0.90 & 0.95 \\
+300 & 0.003 & 1 & 0 & 0.68 & 0.74 & 0.83 & 0.59 & 0.89 & 0.91 \\
+250 & 0.003 & 1 & 0 & 0.65 & 0.63 & 0.68 & 0.54 & 0.91 & 0.89 \\
+400 & 0.003 & 1 & 0 & 0.65 & 0.81 & 0.93 & 0.65 & 0.94 & 0.94 \\
+300 & 0.003 & 4 & 0 & 0.63 & 0.89 & 0.95 & 0.57 & 0.91 & 0.91 \\
+300 & 0.003 & 2 & 0 & 0.54 & 0.71 & 0.85 & 0.58 & 0.88 & 0.93 \\
+200 & 0.003 & 2 & 0 & 0.53 & 0.62 & 0.75 & 0.42 & 0.70 & 0.79 \\
+200 & 0.003 & 4 & 0 & 0.50 & 0.52 & 0.71 & 0.42 & 0.67 & 0.84 \\
+500 & 0.003 & 4 & 0.1 & 0.47 & 0.37 & 0.78 & 0.28 & 0.43 & 0.79 \\
+175 & 0.003 & 1 & 0 & 0.42 & 0.44 & 0.62 & 0.38 & 0.52 & 0.74 \\
+500 & 0.003 & 8 & 0 & 0.42 & 0.44 & 0.80 & 0.38 & 0.63 & 0.88 \\
+200 & 0.003 & 1 & 0 & 0.42 & 0.59 & 0.66 & 0.51 & 0.80 & 0.90 \\
+300 & 0.003 & 8 & 0 & 0.41 & 0.35 & 0.68 & 0.41 & 0.52 & 0.73 \\
+150 & 0.003 & 1 & 0 & 0.40 & 0.44 & 0.42 & 0.38 & 0.41 & 0.45 \\
+150 & 0.003 & 4 & 0 & 0.39 & 0.34 & 0.51 & 0.18 & 0.36 & 0.48 \\
+150 & 0.003 & 2 & 0 & 0.38 & 0.42 & 0.49 & 0.41 & 0.51 & 0.48 \\
+300 & 0.003 & 4 & 0.1 & 0.38 & 0.38 & 0.73 & 0.25 & 0.36 & 0.70 \\
+300 & 0.003 & 2 & 0.1 & 0.37 & 0.36 & 0.56 & 0.27 & 0.38 & 0.48 \\
+500 & 0.003 & 2 & 0.1 & 0.33 & 0.51 & 0.80 & 0.21 & 0.51 & 0.77 \\
+500 & 0.003 & 1 & 0.1 & 0.30 & 0.33 & 0.76 & 0.18 & 0.45 & 0.75 \\
+200 & 0.003 & 8 & 0 & 0.27 & 0.27 & 0.52 & 0.15 & 0.29 & 0.45 \\
+500 & 0.003 & 8 & 0.1 & 0.25 & 0.12 & 0.36 & 0.13 & 0.17 & 0.54 \\
+150 & 0.003 & 8 & 0 & 0.23 & 0.13 & 0.23 & 0.24 & 0.12 & 0.31 \\
+200 & 0.003 & 4 & 0.1 & 0.22 & 0.21 & 0.41 & 0.08 & 0.23 & 0.48 \\
+150 & 0.003 & 4 & 0.1 & 0.17 & 0.11 & 0.14 & 0.06 & 0.16 & 0.19 \\
+300 & 0.003 & 8 & 0.1 & 0.16 & 0.10 & 0.31 & 0.18 & 0.16 & 0.41 \\
+300 & 0.003 & 1 & 0.1 & 0.15 & 0.11 & 0.18 & 0.12 & 0.15 & 0.24 \\
+200 & 0.003 & 8 & 0.1 & 0.15 & 0.06 & 0.18 & 0.11 & 0.11 & 0.20 \\
+150 & 0.003 & 2 & 0.1 & 0.10 & 0.05 & 0.10 & 0.11 & 0.05 & 0.09 \\
+200 & 0.003 & 2 & 0.1 & 0.10 & 0.08 & 0.15 & 0.16 & 0.10 & 0.16 \\
+150 & 0.003 & 1 & 0.1 & 0.08 & 0.02 & 0.04 & 0.05 & 0.04 & 0.06 \\
+200 & 0.003 & 1 & 0.1 & 0.07 & 0.03 & 0.05 & 0.07 & 0.05 & 0.08 \\
+150 & 0.003 & 8 & 0.1 & 0.04 & 0.05 & 0.10 & 0.03 & 0.05 & 0.10 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Wind task, CEM, plan length 8 (steps / blocks in a row / noise: kept share, success at $d=1$, success at $d=0.1$): 500/1/0: .96, .97, .99; 500/4/0: .80, .93, .97; 300/1/0: .72, .90, .91; 300/4/0: .69, .88, .97; 200/1/0: .60, .80, .84; 200/4/0: .58, .67, .77; 150/1/0: .58, .35, .45; 300/4/.1: .57, .65, .70; 500/1/.1: .52, .70, .91; 500/4/.1: .49, .70, .85; 150/4/0: .41, .41, .47; 300/1/.1: .38, .35, .41; 200/1/.1: .31, .29, .31.
+
+\clearpage
+\section{Scale sweep}
+\label{app:scale}
+
+CEM success at plan length 4 / 8 for the six models in Figure~\ref{fig:scale}, and the simulator.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Model} & $\boldsymbol{d=0.1}$ & $\boldsymbol{d=0.5}$ & $\boldsymbol{d=1}$ & $\boldsymbol{d=1.5}$ & $\boldsymbol{d=2}$ \\
+\midrule
+1000 steps & 0.72 / 0.85 & 0.65 / 0.80 & 0.69 / 0.87 & 0.70 / 0.83 & 0.65 / 0.65 \\
+500 steps & 0.88 / 0.97 & 0.79 / 0.92 & 0.77 / 0.91 & 0.71 / 0.78 & 0.67 / 0.66 \\
+300 steps & 0.70 / 0.83 & 0.68 / 0.79 & 0.75 / 0.74 & 0.52 / 0.58 & 0.44 / 0.38 \\
+200 steps & 0.63 / 0.66 & 0.55 / 0.66 & 0.55 / 0.59 & 0.51 / 0.35 & 0.38 / 0.26 \\
+150 steps & 0.60 / 0.42 & 0.55 / 0.50 & 0.48 / 0.44 & 0.42 / 0.28 & 0.29 / 0.18 \\
+500 steps, noise 0.1 & 0.80 / 0.76 & 0.74 / 0.61 & 0.48 / 0.33 & 0.27 / 0.23 & 0.21 / 0.12 \\
+\rowline
+simulator & .90 / .97 & .87 / 1.00 & .84 / .95 & .85 / .95 & .84 / .96 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{Dead zone, every model}
+\label{app:dz}
+
+CEM, plan length 8. Models are named by training steps / blocks in a row / input noise. An empty cell was not run. ``$\tau$ + $d$'' applies the dead zone and then the scale.
+
+\textbf{Push, stop at goal} (128 episodes). Simulator: $d=1$ 0.98, $d=0.5$ 0.98, $d=0.25$ 0.50, $d=0.1$ 0.34; $\tau=0.005$ 0.96, $\tau=0.01$ 0.95, $\tau=0.02$ 0.96.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\textbf{Model} & $\boldsymbol{d=1}$ & $\boldsymbol{d=0.5}$ & $\boldsymbol{d=0.25}$ & $\boldsymbol{d=0.1}$ & $\boldsymbol{\tau=0.01}$ & $\boldsymbol{\tau=0.02}$ \\
+\midrule
+1000/1/0 & 0.85 & 0.80 & 0.42 & 0.26 & 1.00 & 0.98 \\
+500/1/0 & 0.88 & 0.89 & 0.59 & 0.39 & 0.99 & 0.95 \\
+300/1/0 & 0.75 & 0.73 & 0.53 & 0.34 & 0.99 & 0.97 \\
+200/1/0 & 0.53 & 0.52 & & & 0.88 & \\
+150/1/0 & 0.41 & 0.37 & & & 0.34 & 0.20 \\
+500/1/0.1 & 0.29 & 0.47 & & & 0.52 & 0.40 \\
+\rowline
+mean & 0.62 & 0.63 & & & 0.79 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Sliding disk} (128 episodes, success at the rest point). Simulator: $d=1$ 0.94, $d=0.5$ 0.91, $d=0.25$ 0.68, $d=0.1$ 0.73; $\tau=0.01$ 0.95, $\tau=0.02$ 0.97.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Model} & $\boldsymbol{d=1}$ & $\boldsymbol{d=0.5}$ & $\boldsymbol{d=0.1}$ & $\boldsymbol{\tau=0.01}$ & $\boldsymbol{\tau=0.01}$ \textbf{+} $\boldsymbol{d=0.5}$ \\
+\midrule
+1000/1/0 & 0.66 & 0.68 & 0.69 & 0.89 & \\
+500/1/0 & 0.68 & 0.66 & 0.77 & 0.90 & \\
+300/1/0 & 0.84 & 0.84 & 0.86 & 0.89 & \\
+200/1/0 & 0.77 & 0.76 & 0.77 & 0.88 & 0.73 \\
+500/1/0.1 & 0.34 & 0.46 & 0.57 & 0.62 & 0.67 \\
+\rowline
+mean & 0.66 & 0.68 & 0.73 & 0.84 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Two disks} (64 episodes). Simulator: $d=1$ 1.00, $d=0.5$ 0.95, $d=0.1$ 0.69, $\tau=0.01$ 0.95.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Model} & $\boldsymbol{d=1}$ & $\boldsymbol{d=0.5}$ & $\boldsymbol{d=0.1}$ & $\boldsymbol{\tau=0.01}$ & $\boldsymbol{\tau=0.01}$ \textbf{+} $\boldsymbol{d=0.5}$ \\
+\midrule
+1500/1/0 & 0.73 & 0.81 & 0.75 & 0.94 & 0.89 \\
+1500/2/0 & 0.70 & 0.84 & 0.72 & 0.92 & 0.83 \\
+1000/1/0 & 0.75 & 0.88 & 0.77 & 0.94 & 0.83 \\
+1000/4/0 & 0.70 & 0.77 & 0.64 & 0.84 & \\
+1000/2/0 & 0.69 & 0.73 & 0.59 & 0.83 & \\
+700/4/0 & 0.56 & 0.59 & 0.56 & 0.78 & \\
+700/1/0 & 0.41 & 0.45 & 0.47 & 0.62 & 0.53 \\
+1500/1/0.1 & 0.19 & 0.19 & 0.08 & 0.31 & \\
+500/1/0 & 0.09 & 0.08 & 0.09 & 0.25 & \\
+1000/1/0.1 & 0.05 & 0.09 & 0.03 & 0.09 & \\
+300/1/0 & 0.02 & 0.02 & 0.00 & 0.09 & \\
+500/1/0.1 & 0.02 & 0.00 & 0.00 & 0.06 & \\
+\rowline
+mean & 0.41 & 0.45 & 0.39 & 0.56 & \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Adding a scale on top of the dead zone did not help: it lowered all four two-disk models it was run on and one of the two sliding models.
+
+\textbf{Push, original rule, 37 models.} Mean success: $d=1$ 0.419, $d=0.1$ 0.567, $\tau=0.01$ 0.564, best of the two per model 0.614. The dead zone gains more than 0.05 on 25 models and loses at most 0.01 on any. Clean models ($n=21$): 0.600, 0.729, 0.789. Noise-trained models ($n=16$): 0.181, 0.354, 0.269.
+
+\section{Reproduce}
+
+Everything runs on a laptop CPU. Each training run takes 0.5 to 2 s and each MPC evaluation of 128 episodes 2 to 10 s. \texttt{hz.py} trains a model and runs the one-plan check (\texttt{--once}) or full MPC (\texttt{--H 8}); \texttt{--damp 0.1} shrinks the predicted disk motion, \texttt{--planner mppi} switches the planner, \texttt{--task wind} the task, \texttt{--sim} plans with the simulator, \texttt{--tau 0.01} applies the dead zone, \texttt{--hold} uses the stop-at-goal rule, and \texttt{--task slide} or \texttt{--task push2} selects the sliding or two-disk task. \texttt{figs.py} rebuilds every figure from the saved result files.
+
+\end{document}
